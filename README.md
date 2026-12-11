@@ -1,11 +1,12 @@
 # Godot Apple In-App Purchase
 
-In-app purchases with StoreKit 2 for Godot 4 games on **iOS, macOS and visionOS**: one engine singleton,
+In-app purchases with StoreKit 2 for Godot 4 games on **iOS, macOS, visionOS and tvOS**, and on watchOS through a
+Godot port with the same interface: one engine singleton,
 `IOSInAppPurchase`, with the same `request()` method and `response` signal on every platform, so one script sells
 the same products everywhere (for example an app with one App Store Connect record and universal purchases).
 
 This is a fork of [hrk4649/godot_ios_plugin_iap](https://github.com/hrk4649/godot_ios_plugin_iap), the iOS plugin,
-whose Swift code it shares. The macOS and visionOS builds live here because the original stays iOS-only
+whose Swift code it shares. The macOS, visionOS and tvOS builds live here because the original stays iOS-only
 ([#24](https://github.com/hrk4649/godot_ios_plugin_iap/pull/24),
 [#25](https://github.com/hrk4649/godot_ios_plugin_iap/pull/25)). Fixes that concern iOS go upstream as well
 ([#26](https://github.com/hrk4649/godot_ios_plugin_iap/pull/26): StoreKit answers lost once Godot freed another
@@ -16,6 +17,8 @@ instance of the class; fixed here).
 | iOS | Apple embedded plugin (`.gdip` + xcframework) | `res://ios/plugins/` | `script/build.sh -b` |
 | visionOS | Apple embedded plugin (`.gdip` + xcframework) | `res://visionos/plugins/` | `script/build.sh -v` |
 | macOS 12+ | GDExtension (universal dylib) | `res://addons/ios_in_app_purchase_macos/` | `macos/build.sh` |
+| tvOS | Apple embedded plugin (`.gdip` + xcframework), needs a Godot build with tvOS | `res://tvos/plugins/` | `script/build_tvos.sh <godot tree>` |
+| watchOS | built into a Godot watchOS port (singleton `WatchInAppPurchase`) | none | none |
 
 ## Contents
 
@@ -25,6 +28,8 @@ instance of the class; fixed here).
 - [iOS](#ios)
 - [visionOS](#visionos)
 - [macOS](#macos)
+- [tvOS (Apple TV)](#tvos-apple-tv)
+- [watchOS (Apple Watch)](#watchos-apple-watch)
 - [Testing purchases](#testing-purchases)
 - [Bug reports](#bug-reports)
 - [Acknowledgements](#acknowledgements)
@@ -35,7 +40,7 @@ instance of the class; fixed here).
 - Product list, purchase, current entitlements, transaction history, restore (`AppStore.sync()`)
 - Purchases made outside the app (`Transaction.updates`) reported as purchase responses
 - Optional manual finishing of transactions (`setAutoFinish`, `finishTransaction`), the order Apple recommends
-- The same singleton and requests on iOS, macOS and visionOS
+- The same singleton and requests on iOS, macOS, visionOS and tvOS (and the same requests on watchOS)
 
 ## Usage
 
@@ -215,12 +220,51 @@ for macOS 12 and later. Copy `macos/addon/ios_in_app_purchase_macos` into your p
 folder (`addons/ios_in_app_purchase_macos/*`) from the export presets of other platforms, or they warn that the
 extension has no library for them.
 
+## tvOS (Apple TV)
+
+StoreKit 2 is the same on tvOS, and so is the plugin: `script/build_tvos.sh` compiles the iOS plugin's sources with
+the `appletvos` and `appletvsimulator` SDKs. Godot itself has no tvOS platform yet (the port is proposed in
+[godotengine/godot#118332](https://github.com/godotengine/godot/pull/118332)), so you export with a Godot build that
+has it, and the plugin must be built against that very source tree: it is linked statically into its export
+templates, and the engine's defines (`THREADS_ENABLED` and others) change the layout of its classes.
+
+```bash
+# In the Godot tree with platform/tvos: build its tvOS templates first (scons platform=tvos ...),
+# so the generated headers exist. Then:
+% cd godot_ios_plugin_iap
+% script/build_tvos.sh /path/to/godot
+```
+
+It writes `bin/tvos/ios-in-app-purchase.{release,debug}.xcframework` (slices `tvos-arm64` and
+`tvos-arm64-simulator`, tvOS 26 and later; `MIN_TVOS=<version>` changes that). Copy them with
+`ios-in-app-purchase.gdip` into your project's `tvos/plugins/ios-in-app-purchase/` and turn the plugin on in the tvOS
+export preset. The singleton and the requests are the same as on iOS.
+
+## watchOS (Apple Watch)
+
+Godot has no watchOS platform and no plugins can be loaded there, so this repository has no watchOS build. A Godot
+watchOS port ([theromis/godot, branch `watchos`](https://github.com/theromis/godot/tree/watchos)) has the same StoreKit
+2 code built into the engine (`platform/watchos/store_watchos.swift`) as the singleton `WatchInAppPurchase`, with the
+same `request(name, data)` method and `response(name, data)` signal. It answers `products`, `purchase`,
+`purchasedProducts`, `appStoreSync` and `startUpdateTask` as described above, so a script only picks the singleton's
+name:
+
+```gdscript
+for name in ["IOSInAppPurchase", "WatchInAppPurchase"]:
+	if Engine.has_singleton(name):
+		store = Engine.get_singleton(name)
+		break
+```
+
+A watch app that ships inside an iOS app shares the iOS app's purchases (the same App Store Connect record), so a
+purchase made on the iPhone shows on the watch through `purchasedProducts` or `startUpdateTask`.
+
 ## Testing purchases
 
 Purchases reach the App Store sandbox only from an app signed with the bundle ID of an App Store Connect record whose
 in-app purchases are set up (or with a StoreKit configuration file in Xcode).
 
-- iOS and visionOS: run the build from Xcode on a device (or the visionOS simulator) and sign in to a sandbox Apple
+- iOS, visionOS and tvOS: run the build from Xcode on a device (or the visionOS or tvOS simulator) and sign in to a sandbox Apple
   Account when the purchase asks, or in Settings, Developer.
 - macOS: sign the exported app for development (Apple Development), sign in to a sandbox Apple Account in System
   Settings, App Store, Sandbox Account (or when the purchase asks), then run it.
@@ -266,10 +310,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-## tvOS
-
-`godot_ios_plugin_iap/script/build_tvos.sh <godot source tree>` builds the same StoreKit 2 code for Apple TV into
-`godot_ios_plugin_iap/bin/tvos/ios-in-app-purchase.{debug,release}.xcframework`. The Godot tree must have the tvOS
-platform (Godot has no merged tvOS support yet: godotengine/godot#118332) and must be the one that built your tvOS
-export templates, as the plugin is linked into them. Put the two xcframeworks and `ios-in-app-purchase.gdip` into
-your project's `tvos/plugins/ios-in-app-purchase/`; the singleton is `IOSInAppPurchase`, as on iOS.
