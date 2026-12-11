@@ -1,7 +1,16 @@
-# Godot iOS Plugin For In-App Purchase
+# Godot Apple In-App Purchase: macOS and visionOS
 
-This is a Godot iOS plugin for In-App purchase.
-This plugin uses Storekit in Swift.
+macOS and visionOS builds of [hrk4649/godot_ios_plugin_iap](https://github.com/hrk4649/godot_ios_plugin_iap), the
+Godot iOS plugin for in-app purchases with StoreKit 2 in Swift. The original plugin is iOS-only; this repository
+keeps its code and history and adds:
+
+- **macOS**: the same Swift code as a GDExtension (built with godot-cpp) that registers the same singleton,
+  `IOSInAppPurchase`, with the same `request()` method and `response` signal (see [macOS](#macos)).
+- **visionOS**: the iOS-style plugin built for `xros` and `xrsimulator`, with `purchase(confirmIn:)` (see
+  [visionOS](#visionos)).
+
+One script then serves iOS, macOS and visionOS. For iOS use the original plugin; the iOS sections below are kept
+from it and still apply.
 
 ## Contents
 
@@ -392,11 +401,13 @@ The singleton and the requests are the same as on iOS.
 
 ## Bug report
 
-Bug report is important. Feel free to leave a report on [issues](https://github.com/hrk4649/godot_ios_plugin_iap/issues).
+Report macOS and visionOS problems in this repository's [issues](https://github.com/Lonje/godot_apple_iap/issues);
+iOS problems go to the original plugin's [issues](https://github.com/hrk4649/godot_ios_plugin_iap/issues).
 
 ## Acknowledgements
 
 This plugin is built on the following works.
+Thank you [hrk4649](https://github.com/hrk4649) for the original iOS plugin, which this repository extends.
 Thank you [DrMoriarty](https://github.com/DrMoriarty) and [cengiz-pz](https://github.com/cengiz-pz) !
 
 - Godot iOS Plugin template https://github.com/DrMoriarty/godot_ios_plugin_template
@@ -411,6 +422,7 @@ Thank you [DrMoriarty](https://github.com/DrMoriarty) and [cengiz-pz](https://gi
 MIT License
 
 Copyright (c) 2025-2026 Hiroki Taira
+Copyright (c) 2026 Lonje (macOS and visionOS builds)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
