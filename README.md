@@ -1,114 +1,79 @@
-# Godot Apple In-App Purchase: macOS and visionOS
+# Godot Apple In-App Purchase
 
-macOS and visionOS builds of [hrk4649/godot_ios_plugin_iap](https://github.com/hrk4649/godot_ios_plugin_iap), the
-Godot iOS plugin for in-app purchases with StoreKit 2 in Swift. The original plugin is iOS-only; this repository
-keeps its code and history and adds:
+In-app purchases with StoreKit 2 for Godot 4 games on **iOS, macOS and visionOS**: one engine singleton,
+`IOSInAppPurchase`, with the same `request()` method and `response` signal on every platform, so one script sells
+the same products everywhere (for example an app with one App Store Connect record and universal purchases).
 
-- **macOS**: the same Swift code as a GDExtension (built with godot-cpp) that registers the same singleton,
-  `IOSInAppPurchase`, with the same `request()` method and `response` signal (see [macOS](#macos)).
-- **visionOS**: the iOS-style plugin built for `xros` and `xrsimulator`, with `purchase(confirmIn:)` (see
-  [visionOS](#visionos)).
+This is a fork of [hrk4649/godot_ios_plugin_iap](https://github.com/hrk4649/godot_ios_plugin_iap), the iOS plugin,
+whose Swift code it shares. The macOS and visionOS builds live here because the original stays iOS-only
+([#24](https://github.com/hrk4649/godot_ios_plugin_iap/pull/24),
+[#25](https://github.com/hrk4649/godot_ios_plugin_iap/pull/25)). Fixes that concern iOS go upstream as well
+([#26](https://github.com/hrk4649/godot_ios_plugin_iap/pull/26): StoreKit answers lost once Godot freed another
+instance of the class; fixed here).
 
-One script then serves iOS, macOS and visionOS. For iOS use the original plugin; the iOS sections below are kept
-from it and still apply.
+| Platform | Form | Where Godot looks | Build |
+|---|---|---|---|
+| iOS | Apple embedded plugin (`.gdip` + xcframework) | `res://ios/plugins/` | `script/build.sh -b` |
+| visionOS | Apple embedded plugin (`.gdip` + xcframework) | `res://visionos/plugins/` | `script/build.sh -v` |
+| macOS 12+ | GDExtension (universal dylib) | `res://addons/ios_in_app_purchase_macos/` | `macos/build.sh` |
 
 ## Contents
 
-- Features
-- Install the plugin
-- Export and start the project on the device
-- Build the plugin from source code
-- How to use
-- macOS
-- visionOS
-- Bug report
-- Acknowledgements
-- License
+- [Features](#features)
+- [Usage](#usage)
+- [Requests and responses](#requests-and-responses)
+- [iOS](#ios)
+- [visionOS](#visionos)
+- [macOS](#macos)
+- [Testing purchases](#testing-purchases)
+- [Bug reports](#bug-reports)
+- [Acknowledgements](#acknowledgements)
+- [License](#license)
 
 ## Features
 
-- Request product list
-- Request purchase a product
-- Request current entitlements (purchased item lists)
-- Receive actions outside of the app and send them as purchase responses
-- macOS too: the same StoreKit code as a GDExtension with the same singleton and requests (see "macOS")
-- visionOS too: the same plugin built for the visionOS device and simulator (see "visionOS")
+- Product list, purchase, current entitlements, transaction history, restore (`AppStore.sync()`)
+- Purchases made outside the app (`Transaction.updates`) reported as purchase responses
+- Optional manual finishing of transactions (`setAutoFinish`, `finishTransaction`), the order Apple recommends
+- The same singleton and requests on iOS, macOS and visionOS
 
-## Export the project and run it on the device
+## Usage
 
-If you try exporting your godot project to an iOS device for the first time, my recommendation is to export your project without the plugin installed and start it on the iOS device using Xcode. This is to confirm that exported project works on the device correctly. The following document will be helpful.
+```gdscript
+var store
 
-- Exporting for iOS https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html
+func _ready() -> void:
+	if not Engine.has_singleton("IOSInAppPurchase"):
+		return  # not an Apple platform, or the plugin is not enabled in the export preset
+	store = Engine.get_singleton("IOSInAppPurchase")
+	# Connect before any request, so no response is missed.
+	store.response.connect(_on_response)
+	store.request("startUpdateTask", {})
+	store.request("products", {"productIDs": ["com.example.full_version"]})
+	store.request("transactionCurrentEntitlements", {})
 
-## Install the plugin
+func buy() -> void:
+	store.request("purchase", {"productID": "com.example.full_version"})
 
-The following steps are to download and install the plugin from the Godot editor. 
-
-- Open AssetLib and search ```Godot iOS plugin for In-App purchase```
-- Select the plugin and click ```Download```
-    -  In ```Configure Asset Before Installing``` dialog, set ```Ignore asset root``` checkbox to off to include ```ios``` directory (image 1)
-- Open Export dialog and create an iOS export (image 2)
-    - set ```Bundle Identifier``` for your app
-    - ensure that ```Ios In App Purchase``` checkbox in ```Plugins``` is on
-- Export the project and try starting the exported project on an iOS using Xcode
-
-Note: the exported project may be failed to start on an emulator. use a real device.
-
-image 1
-
-![install 1](asset/install_01.png)
-
-image 2
-
-![install 2](asset/install_02.png)
-
-
-## Build the plugin from source code
-
-The build steps are confirmed in the following environments.
-
-- Godot: 4.7
-- macOS: Tahoe 26.5.1
-- Xcode: 26.5
-    - Xcode minimum Deployment Target for iOS is 15
-- scons: v4.10.1
-	- scons is used to generate Godot header files
-- python: 3.12.2
-- iPhone: iPhone SE, iOS 26.5
-
-There are build steps.
-
-- Generate Godot header files
-- Generate plugin's static library
-- Copy it into your Godot project
-
-### Generate Godot header files
-
-```bash
-% cd godot_ios_plugin_iap
-# Clean godot directory
-% script/build.sh -g
-# Download specified godot version
-% script/build.sh -G 4.7
-# Generate godot header. In this case, it waits 600 seconds, assuming that the build process would be finished 
-% script/build.sh -Ht 600
+func _on_response(response_name: String, data: Dictionary) -> void:
+	match response_name:
+		"products":
+			print(data.get("products", []))
+		"purchase":
+			if data["result"] == "success":
+				print("bought ", data["productID"])
+		"transactionCurrentEntitlements":
+			for t in data.get("transactions", []):
+				print("owned ", t["productID"])
 ```
 
-### Generate plugin's static library and copy it into your Godot project
+`request()` returns 0 when the request was accepted and 1 when it failed.
+Every answer comes as the `response` signal. On iOS and visionOS it may arrive on a StoreKit thread (use
+`call_deferred` for scene changes, as the sample does); on macOS it is already deferred to the main thread.
 
-```bash
-% ./generate_static_library.sh
-```
+A full example is the sample project, [`iap-sample-project/main.gd`](iap-sample-project/main.gd).
 
-### Copy it into your Godot project
-
-run ```copy_plugin.sh``` to copy files of the plugin.
-
-```bash
-% ./copy_plugin.sh ../your_godot_project
-```
-
-## How to use the plugin
+## Requests and responses
 
 This plugin singleton's ```request``` method calls the methods implemented in StoreKit.
 ```request``` takes two arguments, a name of request and a Dictionary that contains key and values used in the request. 
@@ -116,8 +81,6 @@ This plugin singleton's ```request``` method calls the methods implemented in St
 
 All response from the plugin singleton is returned as a signal named ```response```. 
 It is recommended that connecting to ```response``` signal before calling ```request``` method not to miss the responses.
-
-### Request and response
 
 This is a list of requests.
 The list shows what each request does and what information is returned in response.
@@ -165,183 +128,60 @@ The list shows what each request does and what information is returned in respon
 	- returns a `finishTransaction` response with "result" "success", or "error" if no such unfinished transaction exists
 	- because an unfinished transaction is delivered again after a relaunch, record delivered transaction IDs so the same purchase is not delivered twice
 
-### Sample project
+## iOS
 
-The following code is from the sample project.
+If you export to an iOS device for the first time, export without the plugin first and run the project from Xcode, to
+make sure the export itself works ([Exporting for iOS](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html)).
 
-iap-sample-project/main.gd
+### Install
+
+Build the plugin (below), then copy it into your project:
+
+```bash
+% cd godot_ios_plugin_iap
+% ./copy_plugin.sh ../your_godot_project
 ```
-extends Control
 
-var ItemButton = preload("res://item_button.tscn")
-var ItemLabel = preload("res://item_label.tscn")
+In the iOS export preset set the Bundle Identifier and turn on `Ios In App Purchase` under `Plugins` (image).
+The exported project may fail to start in the Simulator; use a device.
 
-@onready var container_purchase_items = $VBoxContainer/PurchaseItems
-@onready var container_purchased_items = $VBoxContainer/PurchasedItems
+![export preset](asset/install_02.png)
 
-var singleton
+The original iOS-only plugin is also in the Godot Asset Library ("Godot iOS plugin for In-App purchase"); it does not
+have the fixes made here yet.
 
-func _ready() -> void:
-	print("_ready")
-	if !Engine.has_singleton("IOSInAppPurchase"):
-		print("IOSInAppPurchase is not found")
-		return
+### Build
 
-	print("IOSInAppPurchase is found")
+Needs Xcode (iOS deployment target 15), scons and Python. Godot's headers come from the engine's source of the version
+you export with:
 
-	# get the singleton
-	singleton = Engine.get_singleton("IOSInAppPurchase")
-
-	# connect response signal with the callback method.
-	# It should be done before calling startUpdateTask to receive
-	# purchase responses occured outside of the app.
-	singleton.response.connect(_receive_response)
-
-	# start update task to receive update outside of the app
-	print("startUpdateTask:%s" % singleton.request("startUpdateTask", {}))
-
-	call_products()
-
-	print("transactionCurrentEntitlements:%s" % 
-		singleton.request("transactionCurrentEntitlements", {}))
-
-func call_products() -> void:
-	# get product list
-	var product_data = {
-		"productIDs":[
-			"dummy_consumable001", 
-			"dummy_non_consumable001",
-			"okinawa.flat_e.iap_demo_project.sg1.premium",
-			"okinawa.flat_e.iap_demo_project.sg1.standard",
-			"okinawa.flat_e.iap_demo_project.non_auto_renewal_subscription001"
-			]
-		}
-	print(singleton.request("products", product_data))
-
-func _receive_response(response_name:String, data:Dictionary) -> void:
-	# receive response signals from the plugin.
-	print("response:%s data:%s" % [response_name, data])
-	match response_name:
-		"products":
-			if data["result"] == "success":
-				call_deferred("update_product_list", data)
-			else:
-				# retry request
-				await get_tree().create_timer(5.0).timeout
-				call_deferred("call_products")
-		"purchase":
-			if data["result"] == "success":
-				call_deferred("item_purchased", data)
-		"purchasedProducts":
-			call_deferred("handle_purchased_products", data)
-		"transactionCurrentEntitlements":
-			call_deferred("handle_transaction_current_entitlements", data)
-
-func item_purchased(data) -> void:
-	# When purchasing a consumable item, 
-	# increasing number of item in your app may be needed
-
-	# response of purchase is like:
-	# {
-	#     "request": "purchase",
-	#     "result": "success",
-	#     "productID": "xxxxxxxx",
-	#     "purchasedQuantity": "1"
-	#     "productType": "Consumable",
-	#     "json": "{ ... }",
-	#     "jwsRepresentation": "...",
-	#     "revocationDate": "",  // revoked purchase has "revocationDate"
-	# }
-
-	print("item_purchased:%s" % data)
-	print("transactionCurrentEntitlements:%s" % 
-		singleton.request("transactionCurrentEntitlements", {}))
-
-func update_product_list(data) -> void:
-	for child in container_purchase_items.get_children():
-		container_purchase_items.remove_child(child)
-
-	var products = data["products"]
-	for product in products:
-		var button = ItemButton.instantiate()
-		container_purchase_items.add_child(button)
-		button.text = "ID:%s ITEM:%s PRICE:%s TYPE:%s" % [
-			product["id"], 
-			product["displayName"], 
-			product["displayPrice"],
-			product["type"]
-		]
-		button.pressed.connect(purchase_item.bind(product["id"]))
-
-func purchase_item(product_id) -> void:
-	print("purchase_item:%s" % product_id)
-	# specify "productID" to purchase
-	singleton.request("purchase", {"productID":product_id})
-
-func handle_purchased_products(data) -> void:
-	for child in container_purchased_items.get_children():
-		container_purchased_items.remove_child(child)
-	# response of purchasedProducts includes only product id
-	var product_ids = data["productIDs"]
-	for product_id in product_ids:
-		var label = ItemLabel.instantiate()
-		container_purchased_items.add_child(label)
-		label.text = product_id
-
-func handle_transaction_current_entitlements(data) -> void:
-	# response of transactionCurrentEntitlements is like:
-	# {
-	#     "transactions": [
-	#         {
-	#             "productID": "xxxxxxxx",
-	#             "signedDate": "2025-05-23 15:14:13",
-	#             "productType": "Non-Renewing Subscription",
-	#             "appTransactionID": "704407022484307126",
-	#             "id": "2000000902286324",
-	#             "purchasedQuantity": "1",
-	#             "originalPurchaseDate": "2025-04-21 06:58:55",
-	#             "json": "{...}",
-	#             "jwsRepresentation": "...",
-	#             "isUpgraded": "false",
-	#             "purchaseDate": "2025-04-21 06:58:55",
-	#             "originalID": "2000000902286324",
-	#             "ownershipType": "PURCHASED"
-	#         }
-	#     ],
-	#     "result": "success",
-	#     "request": "transactionCurrentEntitlements"
-	# }
-
-	for child in container_purchased_items.get_children():
-		container_purchased_items.remove_child(child)
-	var transactions = data["transactions"]
-	for transaction in transactions:
-		var label = ItemLabel.instantiate()
-		container_purchased_items.add_child(label)
-		label.text = "PRODUCT_ID:%s EXPIRATION_DATE:%s" % [
-			transaction["productID"], 
-			transaction["expirationDate"]
-		]
-
-func _on_button_purchased_item_pressed() -> void:
-	if singleton:
-		print(singleton.request("transactionCurrentEntitlements", {}))
-
-func _on_button_transaction_history_pressed() -> void:
-	if singleton:
-		# transactionAll gets all transaction
-		print(singleton.request("transactionAll", {}))
-
-func _on_button_proceed_unfinished_pressed() -> void:
-	if singleton:
-		# proceedUnfinishedTransactions finishes unfinished transactions
-		print(singleton.request("proceedUnfinishedTransactions", {}))
-
-func _on_button_app_store_sync_pressed() -> void:
-	if singleton:
-		# appStoreSync restores purchase
-		print(singleton.request("appStoreSync", {}))
+```bash
+% cd godot_ios_plugin_iap
+% script/build.sh -g            # clean the godot directory
+% script/build.sh -G 4.8        # download the Godot source
+% script/build.sh -Ht 600       # generate the headers (waits up to 600 s)
+% script/build.sh -b            # build bin/framework/ios-in-app-purchase.{release,debug}.xcframework
 ```
+
+`script/build.sh -iG 4.8 -Hb` does the same in one call.
+
+## visionOS
+
+Godot's visionOS export reads Apple embedded plugins from `res://visionos/plugins/`, the way the iOS export reads
+`res://ios/plugins/`. The same Swift and Objective-C++ sources build for visionOS (device and simulator); the one
+difference is the purchase itself: visionOS has no `Product.purchase(options:)`, so the plugin calls
+`purchase(confirmIn:)` with the app's active window scene.
+
+```bash
+% cd godot_ios_plugin_iap
+# Godot headers as for iOS (script/build.sh -G 4.8 -H), then:
+% script/build.sh -v
+```
+
+`-v` writes `bin/framework/visionos/ios-in-app-purchase.{release,debug}.xcframework` (slices `xros-arm64` and
+`xros-arm64-simulator`). Copy them with `ios-in-app-purchase.gdip` into your project's
+`visionos/plugins/ios-in-app-purchase/` and turn on `Ios In App Purchase` under `Plugins` in the visionOS export preset.
+The singleton and the requests are the same as on iOS.
 
 ## macOS
 
@@ -375,46 +215,30 @@ for macOS 12 and later. Copy `macos/addon/ios_in_app_purchase_macos` into your p
 folder (`addons/ios_in_app_purchase_macos/*`) from the export presets of other platforms, or they warn that the
 extension has no library for them.
 
-### Test
+## Testing purchases
 
-A Mac app reaches the App Store sandbox when it is signed for development (Apple Development) with the bundle ID of
-an app whose in-app purchases are set up in App Store Connect. Sign in to a sandbox Apple Account in System Settings,
-App Store, Sandbox Account (or when the purchase asks), then run the exported app.
+Purchases reach the App Store sandbox only from an app signed with the bundle ID of an App Store Connect record whose
+in-app purchases are set up (or with a StoreKit configuration file in Xcode).
 
-## visionOS
+- iOS and visionOS: run the build from Xcode on a device (or the visionOS simulator) and sign in to a sandbox Apple
+  Account when the purchase asks, or in Settings, Developer.
+- macOS: sign the exported app for development (Apple Development), sign in to a sandbox Apple Account in System
+  Settings, App Store, Sandbox Account (or when the purchase asks), then run it.
 
-Godot's visionOS export reads Apple embedded plugins from `res://visionos/plugins/`, the way the iOS export reads
-`res://ios/plugins/`. The same Swift and Objective-C++ sources build for visionOS (device and simulator); the one
-difference is the purchase itself: visionOS has no `Product.purchase(options:)`, so the plugin calls
-`purchase(confirmIn:)` with the app's active window scene.
+## Bug reports
 
-```bash
-% cd godot_ios_plugin_iap
-# Godot headers as for iOS (script/build.sh -G 4.8 -H), then:
-% script/build.sh -v
-```
-
-`-v` writes `bin/framework/visionos/ios-in-app-purchase.{release,debug}.xcframework` (slices `xros-arm64` and
-`xros-arm64-simulator`). Copy them with `ios-in-app-purchase.gdip` into your project's
-`visionos/plugins/ios-in-app-purchase/` and turn on `Ios In App Purchase` under `Plugins` in the visionOS export preset.
-The singleton and the requests are the same as on iOS.
-
-## Bug report
-
-Report macOS and visionOS problems in this repository's [issues](https://github.com/Lonje/godot_apple_iap/issues);
-iOS problems go to the original plugin's [issues](https://github.com/hrk4649/godot_ios_plugin_iap/issues).
+Report problems in this repository's [issues](https://github.com/Lonje/godot_apple_iap/issues). A problem that is
+also in the original iOS plugin is welcome in its [issues](https://github.com/hrk4649/godot_ios_plugin_iap/issues)
+too.
 
 ## Acknowledgements
 
-This plugin is built on the following works.
-Thank you [hrk4649](https://github.com/hrk4649) for the original iOS plugin, which this repository extends.
-Thank you [DrMoriarty](https://github.com/DrMoriarty) and [cengiz-pz](https://github.com/cengiz-pz) !
+Thank you [hrk4649](https://github.com/hrk4649) for the original iOS plugin, and
+[DrMoriarty](https://github.com/DrMoriarty) and [cengiz-pz](https://github.com/cengiz-pz), whose works it is built on:
 
 - Godot iOS Plugin template https://github.com/DrMoriarty/godot_ios_plugin_template
-- In-app Review Plugin https://github.com/cengiz-pz/godot-ios-inapp-review-plugin
-    - godot_ios_plugin_iap
-        - script
-            - LICENSE
+- In-app Review Plugin https://github.com/cengiz-pz/godot-ios-inapp-review-plugin (license in
+  `godot_ios_plugin_iap/script/LICENSE`)
 
 ## License
 
