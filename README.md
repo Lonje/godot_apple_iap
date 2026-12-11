@@ -238,7 +238,8 @@ templates, and the engine's defines (`THREADS_ENABLED` and others) change the la
 It writes `bin/tvos/ios-in-app-purchase.{release,debug}.xcframework` (slices `tvos-arm64` and
 `tvos-arm64-simulator`, tvOS 26 and later; `MIN_TVOS=<version>` changes that). Copy them with
 `ios-in-app-purchase.gdip` into your project's `tvos/plugins/ios-in-app-purchase/` and turn the plugin on in the tvOS
-export preset. The singleton and the requests are the same as on iOS.
+export preset. The singleton and the requests are the same as on iOS. Checked on an Apple TV 4K (3rd generation):
+the products load from the App Store.
 
 ## watchOS (Apple Watch)
 
