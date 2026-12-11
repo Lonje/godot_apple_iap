@@ -30,15 +30,21 @@ rm -rf "$WORK" "$FRAMEWORKDIR/$OUT.release.xcframework" "$FRAMEWORKDIR/$OUT.debu
 
 build_slice() { # <config: release|debug> <sdk> <target triple suffix>
 	local config=$1 sdk=$2 suffix=$3
-	local dir="$WORK/$config-$sdk" sdk_path target defines=() opt
+	local dir="$WORK/$config-$sdk" sdk_path target defines opt
 	sdk_path="$(xcrun --sdk "$sdk" --show-sdk-path)"
 	target="arm64-apple-tvos$MIN_TVOS$suffix"
 	mkdir -p "$dir"
+	# The engine's own defines: some change class layouts (THREADS_ENABLED gives Object a real mutex), and the plugin's
+	# objects must match the engine it is linked into. The simulator templates are built without Metal.
+	defines=(-DTHREADS_ENABLED -DCOREAUDIO_ENABLED -DMINIZIP_ENABLED -DBROTLI_ENABLED -DOVERRIDE_ENABLED -DGLES3_ENABLED)
+	if [[ $sdk == appletvos ]]; then
+		defines+=(-DMETAL_ENABLED -DRD_ENABLED -DMOBILE_RD_ENABLED -DFORWARD_RD_ENABLED)
+	fi
 	if [[ $config == debug ]]; then
-		defines=(-DDEBUG_ENABLED)
+		defines+=(-DDEBUG_ENABLED)
 		opt=-Onone
 	else
-		defines=(-DNDEBUG)
+		defines+=(-DNDEBUG)
 		opt=-O
 	fi
 	xcrun swiftc -sdk "$sdk_path" -target "$target" $opt -parse-as-library -module-name godot_plugin \
@@ -46,7 +52,7 @@ build_slice() { # <config: release|debug> <sdk> <target triple suffix>
 		-emit-object -o "$dir/SwiftClass.o" \
 		-emit-objc-header-path "$dir/godot_plugin-Swift.h" "$SRC/SwiftClass.swift"
 	for src in godot_plugin godot_plugin_class; do
-		xcrun clang++ -isysroot "$sdk_path" -target "$target" -std=gnu++17 -O2 -fobjc-arc -fmodules -fcxx-modules \
+		xcrun clang++ -isysroot "$sdk_path" -target "$target" -std=gnu++17 -O2 -fno-exceptions -fobjc-arc -fmodules -fcxx-modules \
 			"${defines[@]}" -DPluginClass=$CLASS -DTVOS_ENABLED -DAPPLE_EMBEDDED_ENABLED -DUNIX_ENABLED \
 			-I"$GODOT_DIR" -I"$GODOT_DIR/platform/tvos" -I"$dir" \
 			-c "$SRC/$src.mm" -o "$dir/$src.o"
