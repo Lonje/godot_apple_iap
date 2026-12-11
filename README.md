@@ -266,3 +266,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+## tvOS
+
+`godot_ios_plugin_iap/script/build_tvos.sh <godot source tree>` builds the same StoreKit 2 code for Apple TV into
+`godot_ios_plugin_iap/bin/tvos/ios-in-app-purchase.{debug,release}.xcframework`. The Godot tree must have the tvOS
+platform (Godot has no merged tvOS support yet: godotengine/godot#118332) and must be the one that built your tvOS
+export templates, as the plugin is linked into them. Put the two xcframeworks and `ios-in-app-purchase.gdip` into
+your project's `tvos/plugins/ios-in-app-purchase/`; the singleton is `IOSInAppPurchase`, as on iOS.
